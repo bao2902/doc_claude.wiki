@@ -6,11 +6,29 @@
 **Claude Code** is an agentic, terminal-based CLI tool developed by Anthropic that acts as an autonomous local developer right inside your workspace and command line interface.
 * Instead of operating solely as a chat sidebar, Claude Code integrates directly into your local environment to inspect, edit, and manage codebases end-to-end.
 
-### Core Capabilities
+**Core Capabilities**
 * **Direct Workspace Access:** Reads, creates, renames, and edits files directly within your repository tree based on project rules and skills.
 * **Rule & Skill Awareness:** Reads project-level configurations (like `.claude/rules/` and `.claude/skills/`) to strictly enforce workspace-specific code formatting, naming conventions, and custom generation workflows.
 * **Terminal Execution & Tooling:** Executes local terminal commands, runs tests, inspects git states, and processes code searches across large repositories without requiring manual context copying.
 * **Autonomous Task Solving:** Takes high-level developer prompts (e.g., generating functional database test scripts or refactoring modules), scans existing schemas/codebases, drafts solutions, and self-corrects based on local execution results or rule feedback.
+
+# Prerequisites
+
+## Select Execution Host, Workspace Scope, and Underlying Model
+
+<img alt="image" src="https://github.com/user-attachments/assets/ac79f27c-f283-44f3-abdf-e3d3bd308197" />
+
+**1. Execution Host (`This computer`)**
+* Indicates that Claude Code executes locally on your host system rather than on a remote server.
+* Grants access to local development tools, terminal environments, and file system permissions.
+
+**2. Workspace Scope (`ai_claude`)**
+* Sets the active working directory for the agent session.
+* Allows Claude to read local workspace configurations (e.g., `.claude/rules/SQL-style.md` and `.claude/skills/create-migration-test/SKILL.md`) and modify project files directly.
+
+**3. Underlying Model (`Sonnet 5.5`)**
+* Specifies the LLM driving the agent's reasoning and code generation capabilities.
+* Combines agentic coding abilities with high context processing to handle file creation, multi-step execution, and adherence to local project guidelines.
 
 # Use Claude Code to generate Snowflake Functional Test Script
 
