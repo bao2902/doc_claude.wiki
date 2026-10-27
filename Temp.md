@@ -1,4 +1,23 @@
 
+## Directory & File Architecture
+
+```text
+ai_claude/
+├── .claude/
+│   ├── rules/
+│   │   └── SQL-style.md                    # Global SQL formatting & Snowflake best practices
+│   └── skills/
+│       └── create-migration-test/
+│           └── SKILL.md                    # Custom skill defining workflow & test script rules
+└── migrations/
+    └── snowflake/
+        ├── V1.0.0__TABLES.sql              # Versioned DDL table definitions
+        ├── R__SP_PROCESS_MONTHLY_INVOICES.sql # Repeatable stored procedure definition
+        └── A__TF_SP_*.sql                  # Functional test scripts generated via skill
+```
+
+## Global SQL formatting & Snowflake best practices
+
 .claude\rules\SQL-style.md
 
 ```md
@@ -18,6 +37,8 @@ Apply these conventions to all SQL queries, migration scripts, and stored proced
 - Use explicit data type casting (`CAST(x AS TYPE)` or `x::TYPE`) rather than implicit conversion.
 - Always use fully qualified table names (`DATABASE.SCHEMA.TABLE_NAME`) in migration scripts.
 ```
+
+## Custom skill defining workflow & test script rules
 
 .claude\skills\create-migration-test\SKILL.md
 
@@ -52,11 +73,122 @@ Use this skill when asked to:
 2. Ensure clean cleanup logic at the end of the test execution block.
 ```
 
-Prompt
+## Versioned DDL table definitions
+
+migrations\snowflake\V1.0.0__TABLES.sql
+
+```sql
+-- Create INVOICES table
+CREATE TABLE IF NOT EXISTS FINANCE_DB.BILLING.INVOICES (
+  invoice_id NUMBER(38, 0) NOT NULL,
+  customer_id NUMBER(38, 0) NOT NULL,
+  billing_month DATE NOT NULL,
+  subtotal NUMBER(38, 2) DEFAULT 0.00,
+  discount_rate NUMBER(5, 4) DEFAULT 0.0000,
+  discount_amount NUMBER(38, 2) DEFAULT 0.00,
+  tax_rate NUMBER(5, 4) DEFAULT 0.0000,
+  tax_amount NUMBER(38, 2) DEFAULT 0.00,
+  total_amount NUMBER(38, 2) DEFAULT 0.00,
+  created_at TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP(),
+  updated_at TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP(),
+  CONSTRAINT pk_invoices PRIMARY KEY (invoice_id)
+);
+
+-- Create INVOICE_LINES table
+CREATE TABLE IF NOT EXISTS FINANCE_DB.BILLING.INVOICE_LINES (
+  line_id NUMBER(38, 0) NOT NULL,
+  invoice_id NUMBER(38, 0) NOT NULL,
+  item_description VARCHAR(255),
+  quantity NUMBER(38, 0) DEFAULT 1,
+  unit_price NUMBER(38, 2) DEFAULT 0.00,
+  amount NUMBER(38, 2) DEFAULT 0.00,
+  created_at TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP(),
+  CONSTRAINT pk_invoice_lines PRIMARY KEY (line_id),
+  CONSTRAINT fk_invoice_lines_invoices FOREIGN KEY (invoice_id) REFERENCES FINANCE_DB.BILLING.INVOICES (invoice_id)
+);
+```
+
+## Repeatable stored procedure definition
+
+migrations\snowflake\R__SP_PROCESS_MONTHLY_INVOICES.sql
+
+```sql
+CREATE OR REPLACE PROCEDURE FINANCE_DB.BILLING.SP_PROCESS_MONTHLY_INVOICES(
+  BILLING_MONTH DATE
+)
+RETURNS VARIANT
+LANGUAGE SQL
+AS
+$$
+DECLARE
+  v_rows_processed INT DEFAULT 0;
+  v_result VARIANT;
+BEGIN
+  -- Update subtotal, discount_amount, tax_amount, and total_amount for all invoices in the given billing month
+  UPDATE FINANCE_DB.BILLING.INVOICES AS inv
+  SET
+    subtotal = COALESCE(line_summary.calc_subtotal, 0.00),
+    discount_amount = ROUND(COALESCE(line_summary.calc_subtotal, 0.00) * COALESCE(inv.discount_rate, 0.00), 2),
+    tax_amount = ROUND((COALESCE(line_summary.calc_subtotal, 0.00) - ROUND(COALESCE(line_summary.calc_subtotal, 0.00) * COALESCE(inv.discount_rate, 0.00), 2)) * COALESCE(inv.tax_rate, 0.00), 2),
+    total_amount = (COALESCE(line_summary.calc_subtotal, 0.00) - ROUND(COALESCE(line_summary.calc_subtotal, 0.00) * COALESCE(inv.discount_rate, 0.00), 2)) + ROUND((COALESCE(line_summary.calc_subtotal, 0.00) - ROUND(COALESCE(line_summary.calc_subtotal, 0.00) * COALESCE(inv.discount_rate, 0.00), 2)) * COALESCE(inv.tax_rate, 0.00), 2),
+    updated_at = CURRENT_TIMESTAMP()
+  FROM (
+    SELECT
+      invoice_id,
+      SUM(amount)::NUMBER(38, 2) AS calc_subtotal
+    FROM FINANCE_DB.BILLING.INVOICE_LINES
+    GROUP BY invoice_id
+  ) AS line_summary
+  WHERE inv.invoice_id = line_summary.invoice_id
+    AND DATE_TRUNC('MONTH', inv.billing_month) = DATE_TRUNC('MONTH', :BILLING_MONTH);
+
+  v_rows_processed := SQLROWCOUNT;
+
+  -- Handle invoices with no lines (set amounts to 0.00 rather than NULL)
+  UPDATE FINANCE_DB.BILLING.INVOICES
+  SET
+    subtotal = 0.00,
+    discount_amount = 0.00,
+    tax_amount = 0.00,
+    total_amount = 0.00,
+    updated_at = CURRENT_TIMESTAMP()
+  WHERE DATE_TRUNC('MONTH', billing_month) = DATE_TRUNC('MONTH', :BILLING_MONTH)
+    AND invoice_id NOT IN (
+      SELECT DISTINCT invoice_id 
+      FROM FINANCE_DB.BILLING.INVOICE_LINES
+    );
+
+  v_result := OBJECT_CONSTRUCT(
+    'status', 'SUCCESS',
+    'billing_month', :BILLING_MONTH::STRING,
+    'rows_processed', v_rows_processed,
+    'message', 'Monthly invoices successfully calculated and updated.'
+  );
+
+  RETURN v_result;
+
+EXCEPTION
+  WHEN OTHER THEN
+    RETURN OBJECT_CONSTRUCT(
+      'status', 'ERROR',
+      'error_code', SQLCODE,
+      'message', SQLERRM
+    );
+END;
+$$;
+```
+
+## Functional test scripts generated via skill
+
+### Claude Code Prompt and Response
+
+**Prompt**
 
 ```text
 Create a functional test file for SP_VALIDATE_PAYROLL_BALANCES.
 ```
+
+**Response**
 
 ```md
 I created the test file, but I haven't run it. [A__TF_SP_VALIDATE_PAYROLL_BALANCES.SQL](migrations/snowflake/A__TF_SP_VALIDATE_PAYROLL_BALANCES.SQL) uses the uppercase filename the skill requires.
@@ -89,6 +221,8 @@ Please check these against the real objects and adjust the names and keys.
 
 I used lowercase snake_case for identifiers, following the style rule and the previous version.
 ```
+
+### Output
 
 migrations\snowflake\A__TF_SP_VALIDATE_PAYROLL_BALANCES.sql
 
