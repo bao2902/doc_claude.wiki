@@ -1,4 +1,19 @@
 
+# Concepts
+
+## Claude Code
+
+**Claude Code** is an agentic, terminal-based CLI tool developed by Anthropic that acts as an autonomous local developer right inside your workspace and command line interface.
+* Instead of operating solely as a chat sidebar, Claude Code integrates directly into your local environment to inspect, edit, and manage codebases end-to-end.
+
+### Core Capabilities
+* **Direct Workspace Access:** Reads, creates, renames, and edits files directly within your repository tree based on project rules and skills.
+* **Rule & Skill Awareness:** Reads project-level configurations (like `.claude/rules/` and `.claude/skills/`) to strictly enforce workspace-specific code formatting, naming conventions, and custom generation workflows.
+* **Terminal Execution & Tooling:** Executes local terminal commands, runs tests, inspects git states, and processes code searches across large repositories without requiring manual context copying.
+* **Autonomous Task Solving:** Takes high-level developer prompts (e.g., generating functional database test scripts or refactoring modules), scans existing schemas/codebases, drafts solutions, and self-corrects based on local execution results or rule feedback.
+
+# Use Claude Code to generate Snowflake Functional Test Script
+
 ## Directory & File Architecture
 
 ```text
