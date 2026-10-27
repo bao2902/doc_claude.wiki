@@ -218,184 +218,195 @@ $$;
 **Prompt**
 
 ```text
-Create a functional test file for SP_VALIDATE_PAYROLL_BALANCES.
+Create a functional test file for a stored procedure named SP_PROCESS_MONTHLY_INVOICES that checks invoice total calculations.
 ```
 
 **Response**
 
 ```md
-I created the test file, but I haven't run it. [A__TF_SP_VALIDATE_PAYROLL_BALANCES.SQL](migrations/snowflake/A__TF_SP_VALIDATE_PAYROLL_BALANCES.SQL) uses the uppercase filename the skill requires.
+I already have the procedure and table DDL from the repo, so I'm writing the test directly.
 
-**The procedure and tables are assumed.** The repo has no `SP_VALIDATE_PAYROLL_BALANCES` definition and no payroll tables. I wrote the test against this guessed contract, which is listed in the file header:
-- **Procedure:** `finance_db.payroll.sp_validate_payroll_balances(pay_period DATE)` returns a VARIANT.
-- **Tables:** `employee_pay` and `pay_distributions`.
-- **Rule:** an employee is balanced when the sum of their distributions equals `net_pay` exactly.
-- **Returned keys:** `status`, `employees_checked`, `employees_balanced`, `employees_unbalanced` and `unbalanced_employee_ids`.
+I created [A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL](migrations/snowflake/A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL). I haven't run it, because I have no Snowflake connection here. I worked out the expected values by hand from the procedure's logic in `R__SP_PROCESS_MONTHLY_INVOICES.sql`.
 
-Please check these against the real objects and adjust the names and keys.
+**Setup:** it seeds six invoices (IDs 9100001–9100006) with stale 999.00 values, so the procedure has to overwrite them:
 
-**Where the content came from.** It restores the version that was committed in `HEAD` (lowercase `.sql`), which your working tree showed as deleted. I kept that content and changed only the filename casing and the formatting of one `SELECT` list. On Windows the old and new names may show up as a delete plus an untracked file in git.
+| Invoice | Case | Expected subtotal / discount / tax / total |
+|---|---|---|
+| 9100001 | 10% discount and 8% tax, two lines | 150.00 / 15.00 / 10.80 / 145.80 |
+| 9100002 | no discount, no tax | 39.98 / 0.00 / 0.00 / 39.98 |
+| 9100003 | rounding (7.5% discount, 8.25% tax) | 33.33 / 2.50 / 2.54 / 33.37 |
+| 9100004 | no lines | all reset to 0.00 |
+| 9100005 | a different billing month | unchanged at 777.00 |
+| 9100006 | billing date 2099-01-20 (not the 1st) | 200.00 / 40.00 / 16.00 / 176.00 |
 
-**What it tests:**
-- **Setup:** seeds five employees in the 2099-01 pay period:
-  - two balanced employees
-  - one short by a cent
-  - one over-distributed
-  - one with no distributions
+**Execution and assertions:**
+- It calls the procedure with `2099-01-15`.
+- It checks that `status` is `SUCCESS`, that `rows_processed` is 4 (invoices with lines in the month; the line-less 9100004 is not counted), and that `billing_month` is echoed back.
+- It compares every invoice's amounts against the expected table above.
+- It checks that total = subtotal − discount + tax for each processed invoice.
+- It checks that the invoice lines are unchanged.
+- It runs the procedure a second time and checks that `rows_processed` is still 4 and the total across the six invoices is still 1172.15.
 
-  A sixth employee in 2099-02 must not be counted.
-- **Execution:** calls the procedure with a mid-month date.
-- **Assertions:**
-  - the returned keys are present
-  - the counts and unbalanced employee IDs are right
-  - the distributions table is unchanged (the procedure should be read-only)
-  - a second run gives the same counts
-- **Cleanup:** deletes the test rows, and the script returns `PASS` or `FAIL` with the failure messages.
+**Cleanup:** it deletes the lines, then the invoices, and returns `PASS` or `FAIL: <reasons>`.
 
-I used lowercase snake_case for identifiers, following the style rule and the previous version.
+The test inserts rows with explicit values for every column except `created_at` and `updated_at`, which take their defaults. I used lowercase snake_case for identifiers, matching the existing style.
 ```
 
 ### Output
 
-migrations\snowflake\A__TF_SP_VALIDATE_PAYROLL_BALANCES.sql
+migrations\snowflake\A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL
 
 ```sql
--- Functional test: SP_VALIDATE_PAYROLL_BALANCES
--- Verifies that each employee's pay distributions add up to their net pay.
+-- Functional test: SP_PROCESS_MONTHLY_INVOICES
+-- Verifies the invoice total calculations for a billing month.
 --
--- ASSUMPTIONS (no payroll DDL or procedure exists in the repo yet; adjust to match the real objects):
---   * Procedure: finance_db.payroll.sp_validate_payroll_balances(pay_period DATE) RETURNS VARIANT
---   * Reads:     finance_db.payroll.employee_pay (employee_id, pay_period, gross_pay, tax_withheld, deductions, net_pay)
---                finance_db.payroll.pay_distributions (distribution_id, employee_id, pay_period, account_type, amount)
---   * Rule:      net_pay = gross_pay - tax_withheld - deductions
---                an employee is balanced when SUM(pay_distributions.amount) = net_pay exactly (no tolerance)
---   * Contract:  { status, pay_period, employees_checked, employees_balanced, employees_unbalanced,
---                  unbalanced_employee_ids, message }
---   * The procedure is read-only: it must not modify either table.
+-- Rules under test (from R__SP_PROCESS_MONTHLY_INVOICES.sql):
+--   subtotal        = SUM(invoice_lines.amount)
+--   discount_amount = ROUND(subtotal * discount_rate, 2)
+--   tax_amount      = ROUND((subtotal - discount_amount) * tax_rate, 2)
+--   total_amount    = subtotal - discount_amount + tax_amount
+--   invoices with no lines are reset to 0.00; invoices in other months are untouched
+--   rows_processed  = invoices in the month that have at least one line
 --
--- Test data: employee_id 9000001..9000006, distribution_id 9000001..9000007, pay periods 2099-01 and 2099-02.
+-- Test data: invoice_id 9100001..9100006, line_id 9100001..9100007, billing months 2099-01 and 2099-02.
 
 -- /// SETUP
-DELETE FROM finance_db.payroll.pay_distributions WHERE employee_id BETWEEN 9000001 AND 9000006;
-DELETE FROM finance_db.payroll.employee_pay WHERE employee_id BETWEEN 9000001 AND 9000006;
+DELETE FROM finance_db.billing.invoice_lines WHERE invoice_id BETWEEN 9100001 AND 9100006;
+DELETE FROM finance_db.billing.invoices WHERE invoice_id BETWEEN 9100001 AND 9100006;
 
-INSERT INTO finance_db.payroll.employee_pay (
-  employee_id,
-  pay_period,
-  gross_pay,
-  tax_withheld,
-  deductions,
-  net_pay
+-- Calculated columns are seeded with stale values (999.00) so the procedure must overwrite them
+INSERT INTO finance_db.billing.invoices (
+  invoice_id,
+  customer_id,
+  billing_month,
+  subtotal,
+  discount_rate,
+  discount_amount,
+  tax_rate,
+  tax_amount,
+  total_amount
 )
 VALUES
-  -- 1: balanced, net pay split across two accounts
-  (9000001, '2099-01-01'::DATE, 5000.00, 1000.00, 500.00, 3500.00),
-  -- 2: balanced, single account
-  (9000002, '2099-01-01'::DATE, 4000.00, 800.00, 200.00, 3000.00),
-  -- 3: unbalanced by one cent (under-distributed)
-  (9000003, '2099-01-01'::DATE, 4000.00, 800.00, 200.00, 3000.00),
-  -- 4: unbalanced, over-distributed
-  (9000004, '2099-01-01'::DATE, 2500.00, 400.00, 100.00, 2000.00),
-  -- 5: unbalanced, no distributions at all
-  (9000005, '2099-01-01'::DATE, 1200.00, 150.00, 50.00, 1000.00),
-  -- 6: unbalanced but in another pay period, must not be counted
-  (9000006, '2099-02-01'::DATE, 1200.00, 150.00, 50.00, 1000.00);
+  -- 1: discount and tax, two lines
+  (9100001, 1, '2099-01-01'::DATE, 999.00, 0.1000, 999.00, 0.0800, 999.00, 999.00),
+  -- 2: no discount, no tax
+  (9100002, 2, '2099-01-01'::DATE, 999.00, 0.0000, 999.00, 0.0000, 999.00, 999.00),
+  -- 3: rounding of discount and tax to cents
+  (9100003, 3, '2099-01-01'::DATE, 999.00, 0.0750, 999.00, 0.0825, 999.00, 999.00),
+  -- 4: no lines, must be reset to 0.00
+  (9100004, 4, '2099-01-01'::DATE, 999.00, 0.1000, 999.00, 0.0800, 999.00, 999.00),
+  -- 5: another billing month, must not be touched
+  (9100005, 5, '2099-02-01'::DATE, 777.00, 0.1000, 0.00, 0.0800, 0.00, 777.00),
+  -- 6: billing_month not on the first of the month, still in January
+  (9100006, 6, '2099-01-20'::DATE, 999.00, 0.2000, 999.00, 0.1000, 999.00, 999.00);
 
-INSERT INTO finance_db.payroll.pay_distributions (
-  distribution_id,
-  employee_id,
-  pay_period,
-  account_type,
+INSERT INTO finance_db.billing.invoice_lines (
+  line_id,
+  invoice_id,
+  item_description,
+  quantity,
+  unit_price,
   amount
 )
 VALUES
-  (9000001, 9000001, '2099-01-01'::DATE, 'CHECKING', 3000.00),
-  (9000002, 9000001, '2099-01-01'::DATE, 'SAVINGS', 500.00),
-  (9000003, 9000002, '2099-01-01'::DATE, 'CHECKING', 3000.00),
-  (9000004, 9000003, '2099-01-01'::DATE, 'CHECKING', 2999.99),
-  (9000005, 9000004, '2099-01-01'::DATE, 'CHECKING', 1500.00),
-  (9000006, 9000004, '2099-01-01'::DATE, 'SAVINGS', 600.00),
-  (9000007, 9000006, '2099-02-01'::DATE, 'CHECKING', 100.00);
+  (9100001, 9100001, 'Item A', 1, 100.00, 100.00),
+  (9100002, 9100001, 'Item B', 1, 50.00, 50.00),
+  (9100003, 9100002, 'Item C', 2, 19.99, 39.98),
+  (9100004, 9100003, 'Item D', 1, 33.33, 33.33),
+  (9100005, 9100005, 'Item E', 1, 100.00, 100.00),
+  (9100006, 9100006, 'Item F', 4, 50.00, 200.00);
 
 -- /// EXECUTION
 EXECUTE IMMEDIATE $$
 DECLARE
   result VARIANT;
   failures ARRAY DEFAULT ARRAY_CONSTRUCT();
-  distribution_count NUMBER;
-  distribution_total NUMBER(38, 2);
-  unbalanced_ids VARCHAR;
+  mismatches VARCHAR;
 BEGIN
-  -- Mid-month input date also proves the procedure matches on pay period, not exact date
-  CALL finance_db.payroll.sp_validate_payroll_balances('2099-01-15'::DATE) INTO :result;
+  -- Mid-month input date also proves the procedure matches on billing month, not exact date
+  CALL finance_db.billing.sp_process_monthly_invoices('2099-01-15'::DATE) INTO :result;
 
   -- /// ASSERTION
-  -- Contract shape
-  IF (result:status IS NULL) THEN
-    failures := ARRAY_APPEND(:failures, 'missing key: status');
-  END IF;
-  IF (result:employees_checked IS NULL) THEN
-    failures := ARRAY_APPEND(:failures, 'missing key: employees_checked');
-  END IF;
-  IF (result:employees_balanced IS NULL) THEN
-    failures := ARRAY_APPEND(:failures, 'missing key: employees_balanced');
-  END IF;
-  IF (result:employees_unbalanced IS NULL) THEN
-    failures := ARRAY_APPEND(:failures, 'missing key: employees_unbalanced');
-  END IF;
-  IF (result:unbalanced_employee_ids IS NULL) THEN
-    failures := ARRAY_APPEND(:failures, 'missing key: unbalanced_employee_ids');
-  END IF;
-
-  -- Contract values
-  IF (result:status::VARCHAR <> 'SUCCESS') THEN
+  -- Contract
+  IF (result:status::VARCHAR IS DISTINCT FROM 'SUCCESS') THEN
     failures := ARRAY_APPEND(:failures, 'expected status SUCCESS, got ' || COALESCE(result:status::VARCHAR, 'NULL'));
   END IF;
-  IF (result:employees_checked::NUMBER <> 5) THEN
-    failures := ARRAY_APPEND(:failures, 'expected employees_checked 5, got ' || COALESCE(result:employees_checked::VARCHAR, 'NULL'));
+  IF (result:rows_processed::NUMBER IS DISTINCT FROM 4) THEN
+    failures := ARRAY_APPEND(:failures, 'expected rows_processed 4, got ' || COALESCE(result:rows_processed::VARCHAR, 'NULL'));
   END IF;
-  IF (result:employees_balanced::NUMBER <> 2) THEN
-    failures := ARRAY_APPEND(:failures, 'expected employees_balanced 2, got ' || COALESCE(result:employees_balanced::VARCHAR, 'NULL'));
-  END IF;
-  IF (result:employees_unbalanced::NUMBER <> 3) THEN
-    failures := ARRAY_APPEND(:failures, 'expected employees_unbalanced 3, got ' || COALESCE(result:employees_unbalanced::VARCHAR, 'NULL'));
+  IF (result:billing_month::VARCHAR IS DISTINCT FROM '2099-01-15') THEN
+    failures := ARRAY_APPEND(:failures, 'expected billing_month 2099-01-15, got ' || COALESCE(result:billing_month::VARCHAR, 'NULL'));
   END IF;
 
-  -- Exactly employees 3 (one cent short), 4 (over) and 5 (no distributions) are flagged; 6 is another period
-  SELECT ARRAY_TO_STRING(ARRAY_SORT(:result:unbalanced_employee_ids::ARRAY), ',')
-  INTO :unbalanced_ids;
-  IF (unbalanced_ids IS DISTINCT FROM '9000003,9000004,9000005') THEN
-    failures := ARRAY_APPEND(:failures, 'expected unbalanced ids 9000003,9000004,9000005, got ' || COALESCE(unbalanced_ids, 'NULL'));
+  -- Calculated amounts for every test invoice (9100004 = line-less reset, 9100005 = untouched other month)
+  SELECT LISTAGG(i.invoice_id::VARCHAR, ',') WITHIN GROUP (ORDER BY i.invoice_id)
+  INTO :mismatches
+  FROM finance_db.billing.invoices AS i
+  INNER JOIN (
+    SELECT
+      column1::NUMBER AS invoice_id,
+      column2::NUMBER(38, 2) AS subtotal,
+      column3::NUMBER(38, 2) AS discount_amount,
+      column4::NUMBER(38, 2) AS tax_amount,
+      column5::NUMBER(38, 2) AS total_amount
+    FROM VALUES
+      (9100001, 150.00, 15.00, 10.80, 145.80),
+      (9100002, 39.98, 0.00, 0.00, 39.98),
+      (9100003, 33.33, 2.50, 2.54, 33.37),
+      (9100004, 0.00, 0.00, 0.00, 0.00),
+      (9100005, 777.00, 0.00, 0.00, 777.00),
+      (9100006, 200.00, 40.00, 16.00, 176.00)
+  ) AS e
+    ON i.invoice_id = e.invoice_id
+  WHERE i.subtotal IS DISTINCT FROM e.subtotal
+    OR i.discount_amount IS DISTINCT FROM e.discount_amount
+    OR i.tax_amount IS DISTINCT FROM e.tax_amount
+    OR i.total_amount IS DISTINCT FROM e.total_amount;
+  IF (mismatches IS NOT NULL) THEN
+    failures := ARRAY_APPEND(:failures, 'wrong amounts for invoice_id: ' || mismatches);
   END IF;
 
-  -- Read-only: distributions must be exactly as seeded (7 rows, total 11699.99)
-  SELECT
-    COUNT(*),
-    SUM(amount)::NUMBER(38, 2)
-  INTO :distribution_count, :distribution_total
-  FROM finance_db.payroll.pay_distributions
-  WHERE employee_id BETWEEN 9000001 AND 9000006;
-  IF (distribution_count <> 7) THEN
-    failures := ARRAY_APPEND(:failures, 'distribution rows changed, expected 7, got ' || distribution_count::VARCHAR);
-  END IF;
-  IF (distribution_total <> 11699.99::NUMBER(38, 2)) THEN
-    failures := ARRAY_APPEND(:failures, 'distribution total changed, expected 11699.99, got ' || COALESCE(distribution_total::VARCHAR, 'NULL'));
+  -- Invariant: total = subtotal - discount + tax for every processed invoice
+  SELECT LISTAGG(invoice_id::VARCHAR, ',') WITHIN GROUP (ORDER BY invoice_id)
+  INTO :mismatches
+  FROM finance_db.billing.invoices
+  WHERE invoice_id BETWEEN 9100001 AND 9100006
+    AND invoice_id <> 9100005
+    AND total_amount IS DISTINCT FROM (subtotal - discount_amount + tax_amount);
+  IF (mismatches IS NOT NULL) THEN
+    failures := ARRAY_APPEND(:failures, 'total <> subtotal - discount + tax for invoice_id: ' || mismatches);
   END IF;
 
-  -- Idempotency: a second run must give the same counts
-  CALL finance_db.payroll.sp_validate_payroll_balances('2099-01-01'::DATE) INTO :result;
-  IF (result:employees_checked::NUMBER <> 5 OR result:employees_unbalanced::NUMBER <> 3) THEN
-    failures := ARRAY_APPEND(:failures, 'second run gave different counts: ' || result::VARCHAR);
+  -- The procedure must not modify invoice lines
+  SELECT COUNT(*)::VARCHAR
+  INTO :mismatches
+  FROM finance_db.billing.invoice_lines
+  WHERE invoice_id BETWEEN 9100001 AND 9100006;
+  IF (mismatches <> '6') THEN
+    failures := ARRAY_APPEND(:failures, 'invoice_lines changed, expected 6 rows, got ' || mismatches);
+  END IF;
+
+  -- Idempotency: a second run must give the same result and amounts
+  CALL finance_db.billing.sp_process_monthly_invoices('2099-01-01'::DATE) INTO :result;
+  IF (result:rows_processed::NUMBER IS DISTINCT FROM 4) THEN
+    failures := ARRAY_APPEND(:failures, 'second run expected rows_processed 4, got ' || COALESCE(result:rows_processed::VARCHAR, 'NULL'));
+  END IF;
+  SELECT SUM(total_amount)::VARCHAR
+  INTO :mismatches
+  FROM finance_db.billing.invoices
+  WHERE invoice_id BETWEEN 9100001 AND 9100006;
+  IF (mismatches IS DISTINCT FROM '1172.15') THEN
+    failures := ARRAY_APPEND(:failures, 'second run total_amount sum expected 1172.15, got ' || COALESCE(mismatches, 'NULL'));
   END IF;
 
   -- /// CLEANUP
-  DELETE FROM finance_db.payroll.pay_distributions WHERE employee_id BETWEEN 9000001 AND 9000006;
-  DELETE FROM finance_db.payroll.employee_pay WHERE employee_id BETWEEN 9000001 AND 9000006;
+  DELETE FROM finance_db.billing.invoice_lines WHERE invoice_id BETWEEN 9100001 AND 9100006;
+  DELETE FROM finance_db.billing.invoices WHERE invoice_id BETWEEN 9100001 AND 9100006;
 
   IF (ARRAY_SIZE(failures) > 0) THEN
     RETURN 'FAIL: ' || ARRAY_TO_STRING(failures, '; ');
   END IF;
-  RETURN 'PASS: sp_validate_payroll_balances pay distributions verified';
+  RETURN 'PASS: sp_process_monthly_invoices totals verified';
 END;
 $$;
 ```
