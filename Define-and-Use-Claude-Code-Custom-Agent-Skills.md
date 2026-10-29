@@ -53,7 +53,10 @@ ai_claude/
         └── A__TF_*.SQL                       # Automated 3-Phase Functional Tests
 ```
 
-## Central Instruction Hub
+## Central Instruction Hub (Project Entrypoint)
+
+Central Instruction Hub (.claude/CLAUDE.md) is the primary configuration file that automatically runs as the entry point whenever Claude Code or Claude Desktop initializes within your project directory.
+* It defines how the AI agent operates in your workspace by acting as the main steering center that directs Claude to your project's rules, commands, and skills.
 
 .claude\CLAUDE.md
 
@@ -210,7 +213,9 @@ h2. Root Cause / Fix Notes
 - Ensure acceptance criteria are explicit, testable, and aligned with project definition of done standards.
 ```
 
-## Versioned DDL Migration Scripts
+## Database Artifacts & Test Scripts
+
+### Versioned DDL Migration Scripts
 
 migrations\snowflake\V1.0.0__TABLES.sql
 
@@ -245,7 +250,7 @@ CREATE TABLE IF NOT EXISTS FINANCE_DB.BILLING.INVOICE_LINES (
 );
 ```
 
-## Repeatable Stored Procedure Definitions
+### Repeatable Stored Procedure Definitions
 
 migrations\snowflake\R__SP_PROCESS_MONTHLY_INVOICES.sql
 
