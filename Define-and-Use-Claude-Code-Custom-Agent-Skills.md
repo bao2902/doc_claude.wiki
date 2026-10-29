@@ -30,7 +30,7 @@
 * Specifies the LLM driving the agent's reasoning and code generation capabilities.
 * Combines agentic coding abilities with high context processing to handle file creation, multi-step execution, and adherence to local project guidelines.
 
-# Use Claude Code to generate Snowflake Functional Test Script
+# Define and Use Claude Code Custom Agent Skills
 
 ## File Structure
 
@@ -95,7 +95,7 @@ Apply these conventions to all SQL queries, migration scripts, and stored proced
 - Always use fully qualified table names (`DATABASE.SCHEMA.TABLE_NAME`) in migration scripts.
 ```
 
-## Custom Agent Skill Workflows
+## Define Claude Code Custom Agent Skills
 
 ### Migration & Functional Test Generator Skill
 
@@ -315,9 +315,9 @@ END;
 $$;
 ```
 
-## Claude Code
+## Use Claude Code Custom Agent Skills
 
-### Use Skill: Migration & Functional Test Generator Skill
+### Migration & Functional Test Generator Skill
 
 **Claude Code Prompt**
 
