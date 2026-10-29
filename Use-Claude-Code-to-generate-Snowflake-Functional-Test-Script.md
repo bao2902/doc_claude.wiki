@@ -51,6 +51,25 @@ ai_claude/
         └── A__TF_*.SQL                       # Automated 3-Phase Functional Tests
 ```
 
+## Central Instruction Hub
+
+.claude\CLAUDE.md
+
+```md
+# Project Guidelines: Snowflake Migrations & Testing
+
+## Overview
+Automated Snowflake migration management and functional test generator.
+
+## Key Rules
+- Always strictly adhere to `.claude/rules/SQL-style.md` for all SQL syntax, formatting, and casing[cite: 1].
+- Test files generated in `migrations/snowflake/` MUST use all-caps filenames matching `A__TF_<PROCEDURE_NAME>.SQL`[cite: 1].
+
+## Quick Commands
+- SQL Style Guidelines: `.claude/rules/SQL-style.md`[cite: 1]
+- Test Generation Skill: `.claude/skills/create-migration-test/SKILL.md`[cite: 1]
+```
+
 ## Code Formatting & Style Rules
 
 .claude\rules\SQL-style.md
@@ -213,9 +232,9 @@ END;
 $$;
 ```
 
-## Output
+## Claude Code
 
-### Claude Code Prompt and Response
+### Prompt and Response
 
 **Prompt**
 
@@ -254,7 +273,7 @@ I created [A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL](migrations/snowflake/A__TF_SP_
 The test inserts rows with explicit values for every column except `created_at` and `updated_at`, which take their defaults. I used lowercase snake_case for identifiers, matching the existing style.
 ```
 
-### Automated 3-Phase Functional Tests
+### Output: Automated 3-Phase Functional Tests
 
 migrations\snowflake\A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL
 
