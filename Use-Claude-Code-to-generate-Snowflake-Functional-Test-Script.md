@@ -41,8 +41,10 @@ ai_claude/
 │   ├── rules/
 │   │   └── SQL-style.md                      # Code Formatting & Style Rules
 │   └── skills/
-│       └── create-migration-test/
-│           └── SKILL.md                      # Custom Agent Skill Workflows
+│       ├── create-migration-test/
+│       │   └── SKILL.md                      # Migration & Functional Test Generator Skill
+│       └── generate-jira-content/
+│           └── SKILL.md                      # Jira Tickets & User Stories Generator Skill
 │
 └── migrations/
     └── snowflake/                            # Database Artifacts & Test Scripts
@@ -62,12 +64,13 @@ ai_claude/
 Automated Snowflake migration management and functional test generator.
 
 ## Key Rules
-- Always strictly adhere to `.claude/rules/SQL-style.md` for all SQL syntax, formatting, and casing[cite: 1].
-- Test files generated in `migrations/snowflake/` MUST use all-caps filenames matching `A__TF_<PROCEDURE_NAME>.SQL`[cite: 1].
+- Always strictly adhere to `.claude/rules/SQL-style.md` for all SQL syntax, formatting, and casing.
+- Test files generated in `migrations/snowflake/` MUST use all-caps filenames matching `A__TF_<PROCEDURE_NAME>.SQL`.
 
 ## Quick Commands
-- SQL Style Guidelines: `.claude/rules/SQL-style.md`[cite: 1]
-- Test Generation Skill: `.claude/skills/create-migration-test/SKILL.md`[cite: 1]
+- SQL Style Guidelines: `.claude/rules/SQL-style.md`
+- Test Generation Skill: `.claude/skills/create-migration-test/SKILL.md`
+- Jira Generation Skill: `.claude/skills/generate-jira-content/SKILL.md`
 ```
 
 ## Code Formatting & Style Rules
@@ -93,6 +96,8 @@ Apply these conventions to all SQL queries, migration scripts, and stored proced
 ```
 
 ## Custom Agent Skill Workflows
+
+### Migration & Functional Test Generator Skill
 
 .claude\skills\create-migration-test\SKILL.md
 
@@ -125,6 +130,84 @@ Use this skill when asked to:
    - **Execution:** Call the target stored procedure using standard test inputs.
    - **Assertion:** Compare actual outputs against expected JSON or table contracts using `ASSERT` or conditional checking.
 2. Ensure clean cleanup logic at the end of the test execution block.
+```
+
+### Jira Tickets & User Stories Generator Skill
+
+```md
+---
+name: generate-jira-content
+description: Generate structured Jira tickets, epics, user stories, acceptance criteria, and bug reports following team standards.
+---
+
+# Skill: generate-jira-content
+
+## When to invoke
+
+Use this skill when asked to:
+- Draft a Jira Epic, User Story, Task, or Bug report
+- Generate Acceptance Criteria (Gherkin or BDD style) for a technical task
+- Convert code changes, database migrations, or feature designs into Jira ticket descriptions
+- Structure sprint migration tasks or database refactoring work items
+
+## Step 1 – Determine Ticket Type & Context
+
+1. Identify the requested issue type: **Epic**, **Story**, **Task**, or **Bug**.
+2. Identify target components, affected systems (e.g., Snowflake, APIs, UI), and dependencies.
+
+## Step 2 – Format Content
+
+Apply standard Jira visual markup syntax (`h2.`, `*bold*`, `#` numbered lists) according to the templates below.
+
+### User Story / Task Template
+```jira
+h2. Summary
+[Brief, actionable title following convention: [Component] Action/Goal]
+
+h2. Description
+*As a* [role/system],
+*I want* [action/capability],
+*So that* [business value/outcome].
+
+h2. Technical Details / Scope
+- Database Objects: `FINANCE_DB.BILLING.*`
+- Target Files: `migrations/snowflake/`
+- Context: [Brief technical background or schema impact]
+
+h2. Acceptance Criteria
+# [ ] AC1: Given [initial state], when [action occurs], then [expected result].
+# [ ] AC2: Given [initial state], when [action occurs], then [expected result].
+
+h2. Definition of Done
+- [ ] Database migration scripts (`V*` or `R*`) committed.
+- [ ] Functional test file (`A__TF_*.SQL`) generated and verified.
+- [ ] Code adheres to project rules (`SQL-style.md`).
+```
+
+### Bug Report Template
+```jira
+h2. Summary
+[Bug] Short description of unexpected behavior
+
+h2. Expected Behavior
+Clear statement of expected behavior.
+
+h2. Actual Behavior
+Description of observed failure or error output.
+
+h2. Steps to Reproduce
+# Step 1
+# Step 2
+# Step 3
+
+h2. Root Cause / Fix Notes
+[Optional technical analysis or relevant file locations]
+```
+
+## Step 3 – Delivery Checklist
+
+- Ensure issue key formatting uses valid Jira markup (`h2.`, `*bold*`, `#` numbered lists).
+- Ensure acceptance criteria are explicit, testable, and aligned with project definition of done standards.
 ```
 
 ## Versioned DDL Migration Scripts
@@ -234,15 +317,15 @@ $$;
 
 ## Claude Code
 
-### Prompt and Response
+### Use Skill: Migration & Functional Test Generator Skill
 
-**Prompt**
+**Claude Code Prompt**
 
 ```text
 Create a functional test file for a stored procedure named SP_PROCESS_MONTHLY_INVOICES that checks invoice total calculations.
 ```
 
-**Response**
+**Claude Code Response**
 
 ```md
 I already have the procedure and table DDL from the repo, so I'm writing the test directly.
@@ -273,7 +356,7 @@ I created [A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL](migrations/snowflake/A__TF_SP_
 The test inserts rows with explicit values for every column except `created_at` and `updated_at`, which take their defaults. I used lowercase snake_case for identifiers, matching the existing style.
 ```
 
-### Output: Automated 3-Phase Functional Tests
+**Output: Automated 3-Phase Functional Tests**
 
 migrations\snowflake\A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL
 
