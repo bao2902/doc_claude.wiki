@@ -160,7 +160,7 @@ Use this skill when asked to:
 Apply standard Jira visual markup syntax (`h2.`, `*bold*`, `#` numbered lists) according to the templates below.
 
 ### User Story / Task Template
-```jira
+> ```jira
 h2. Summary
 [Brief, actionable title following convention: [Component] Action/Goal]
 
@@ -182,10 +182,10 @@ h2. Definition of Done
 - [ ] Database migration scripts (`V*` or `R*`) committed.
 - [ ] Functional test file (`A__TF_*.SQL`) generated and verified.
 - [ ] Code adheres to project rules (`SQL-style.md`).
-```
+> ```
 
 ### Bug Report Template
-```jira
+> ```jira
 h2. Summary
 [Bug] Short description of unexpected behavior
 
@@ -202,7 +202,7 @@ h2. Steps to Reproduce
 
 h2. Root Cause / Fix Notes
 [Optional technical analysis or relevant file locations]
-```
+> ```
 
 ## Step 3 – Delivery Checklist
 
