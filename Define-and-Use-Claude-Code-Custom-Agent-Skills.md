@@ -515,5 +515,62 @@ END;
 $$;
 ```
 
+### Jira Tickets & User Stories Generator Skill
+
+**Claude Code Prompt**
+
+```text
+Draft a Jira story for adding the SP_PROCESS_MONTHLY_INVOICES stored procedure and its corresponding migration test.
+```
+
+**Claude Code Response**
+
+```jira
+h2. Summary
+[Snowflake / Billing] Add SP_PROCESS_MONTHLY_INVOICES stored procedure and functional test
+
+h2. Description
+*As a* billing platform engineer,
+*I want* a stored procedure that recalculates invoice amounts for a given billing month, with a functional test that verifies the calculations,
+*So that* monthly invoice totals are computed consistently in Snowflake and regressions are caught automatically.
+
+h2. Technical Details / Scope
+- Database Objects: `FINANCE_DB.BILLING.INVOICES`, `FINANCE_DB.BILLING.INVOICE_LINES`, `FINANCE_DB.BILLING.SP_PROCESS_MONTHLY_INVOICES(BILLING_MONTH DATE)`
+- Target Files:
+-- `migrations/snowflake/V1.0.0__TABLES.sql` (table DDL)
+-- `migrations/snowflake/R__SP_PROCESS_MONTHLY_INVOICES.sql` (procedure)
+-- `migrations/snowflake/A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL` (functional test)
+- Context: The procedure returns a VARIANT with `status`, `billing_month`, `rows_processed` and `message`. On failure it returns `status = ERROR` with `error_code` and `message`. Calculation rules:
+-- subtotal = SUM(invoice_lines.amount)
+-- discount_amount = ROUND(subtotal * discount_rate, 2)
+-- tax_amount = ROUND((subtotal - discount_amount) * tax_rate, 2)
+-- total_amount = subtotal - discount_amount + tax_amount
+-- Invoices with no lines are reset to 0.00. Invoices in other months are not modified.
+
+h2. Acceptance Criteria
+# [ ] AC1: Given invoices with lines in the billing month, when the procedure is called with any date in that month, then subtotal, discount_amount, tax_amount and total_amount are recalculated per the rules above.
+# [ ] AC2: Given discount and tax values that do not divide evenly into cents, when the procedure runs, then each is rounded to 2 decimal places and total = subtotal - discount + tax.
+# [ ] AC3: Given an invoice in the month with no lines, when the procedure runs, then all four amounts are set to 0.00 (not NULL).
+# [ ] AC4: Given an invoice in a different billing month, when the procedure runs, then its values are unchanged.
+# [ ] AC5: Given a successful run, then the result has `status = SUCCESS`, the echoed `billing_month`, and `rows_processed` equal to the number of invoices in the month that have at least one line.
+# [ ] AC6: Given the procedure is run twice for the same month, then the second run produces identical amounts and `rows_processed`.
+# [ ] AC7: Given the test file is executed, then it seeds its own fixtures, asserts the above, removes its test data, and returns `PASS` or `FAIL` with the reasons.
+
+h2. Definition of Done
+- [ ] Database migration scripts (`V*` or `R*`) committed.
+- [ ] Functional test file (`A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL`) generated and verified against Snowflake.
+- [ ] Code adheres to project rules (`SQL-style.md`).
+```
+
+I left out assignee, story points and sprint, since I don't know them. I can create the ticket in Jira if you give me the project key.
+
+
+
+
+
+
+
+
+
 
 
