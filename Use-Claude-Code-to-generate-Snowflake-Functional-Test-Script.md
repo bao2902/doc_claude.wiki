@@ -32,24 +32,26 @@
 
 # Use Claude Code to generate Snowflake Functional Test Script
 
-## Directory & File Architecture
+## File Structure
 
 ```text
 ai_claude/
-├── .claude/
+├── .claude/                                  # Agent Governance Directory
+│   ├── CLAUDE.md                             # Central Instruction Hub (Project Entrypoint)
 │   ├── rules/
-│   │   └── SQL-style.md                    # Global SQL formatting & Snowflake best practices
+│   │   └── SQL-style.md                      # Code Formatting & Style Rules
 │   └── skills/
 │       └── create-migration-test/
-│           └── SKILL.md                    # Custom skill defining workflow & test script rules
+│           └── SKILL.md                      # Custom Agent Skill Workflows
+│
 └── migrations/
-    └── snowflake/
-        ├── V1.0.0__TABLES.sql              # Versioned DDL table definitions
-        ├── R__SP_PROCESS_MONTHLY_INVOICES.sql # Repeatable stored procedure definition
-        └── A__TF_SP_*.sql                  # Functional test scripts generated via skill
+    └── snowflake/                            # Database Artifacts & Test Scripts
+        ├── V1.0.0__TABLES.sql                # Versioned DDL Migration Scripts
+        ├── R__SP_PROCESS_MONTHLY_INVOICES.sql# Repeatable Stored Procedure Definitions
+        └── A__TF_*.SQL                       # Automated 3-Phase Functional Tests
 ```
 
-## Global SQL formatting & Snowflake best practices
+## Code Formatting & Style Rules
 
 .claude\rules\SQL-style.md
 
@@ -71,7 +73,7 @@ Apply these conventions to all SQL queries, migration scripts, and stored proced
 - Always use fully qualified table names (`DATABASE.SCHEMA.TABLE_NAME`) in migration scripts.
 ```
 
-## Custom skill defining workflow & test script rules
+## Custom Agent Skill Workflows
 
 .claude\skills\create-migration-test\SKILL.md
 
@@ -106,7 +108,7 @@ Use this skill when asked to:
 2. Ensure clean cleanup logic at the end of the test execution block.
 ```
 
-## Versioned DDL table definitions
+## Versioned DDL Migration Scripts
 
 migrations\snowflake\V1.0.0__TABLES.sql
 
@@ -141,7 +143,7 @@ CREATE TABLE IF NOT EXISTS FINANCE_DB.BILLING.INVOICE_LINES (
 );
 ```
 
-## Repeatable stored procedure definition
+## Repeatable Stored Procedure Definitions
 
 migrations\snowflake\R__SP_PROCESS_MONTHLY_INVOICES.sql
 
@@ -211,7 +213,7 @@ END;
 $$;
 ```
 
-## Functional test scripts generated via skill
+## Output
 
 ### Claude Code Prompt and Response
 
@@ -252,7 +254,7 @@ I created [A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL](migrations/snowflake/A__TF_SP_
 The test inserts rows with explicit values for every column except `created_at` and `updated_at`, which take their defaults. I used lowercase snake_case for identifiers, matching the existing style.
 ```
 
-### Output
+### Automated 3-Phase Functional Tests
 
 migrations\snowflake\A__TF_SP_PROCESS_MONTHLY_INVOICES.SQL
 
