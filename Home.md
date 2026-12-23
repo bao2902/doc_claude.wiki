@@ -1,3 +1,82 @@
+## a layered testing strategy for a Claude-powered Snowflake migration and Jira-drafting application
+
+Here is a practical example of **Option B**—a layered testing strategy for a Claude-powered Snowflake migration and Jira-drafting application, separating fast deterministic checks from API/integration tests and end-to-end flows.
+
+### Scenario
+
+Your application takes a Snowflake migration script (`V*` / `R*`), generates a 3-phase functional test (`A__TF_*.SQL`), and drafts a Jira ticket using your `generate-jira-content` skill.
+
+### 1. Unit Tests (Deterministic Functions & Guardrails)
+
+Fast, offline, zero-API-cost tests for parsers, naming rules, and deterministic output filters.
+
+```python
+import pytest
+from app.guardrails import passes_content_policy
+from app.naming import is_valid_migration_filename
+
+def test_migration_filename_conventions():
+    assert is_valid_migration_filename("V1_2__add_orders_table.sql") is True
+    assert is_valid_migration_filename("R__sp_refresh_metrics.sql") is True
+    assert is_valid_migration_filename("A__TF_orders_check.SQL") is True
+    assert is_valid_migration_filename("bad_name.sql") is False
+
+def test_output_filter_blocks_pii():
+    assert passes_content_policy("Safe summary with no secrets.") is True
+    assert passes_content_policy("Leak: 123-45-6789") is False
+
+```
+
+### 2. Integration Tests (Claude API, Schemas & Tool/Skill Boundaries)
+
+Verifies prompt assembly, tool/skill routing, structured output parsing, and error/stop-reason handling (using recorded fixtures or a controlled staging harness).
+
+```python
+import json
+import pytest
+from app.jira_generator import build_jira_payload
+
+@pytest.mark.integration
+def test_jira_payload_matches_schema_and_skill_rules(claude_client, sample_diff):
+    payload = build_jira_payload(
+        client=claude_client,
+        diff=sample_diff,
+        issue_type="Bug",
+    )
+
+    assert set(payload.keys()) >= {"summary", "description", "acceptance_criteria", "labels"}
+    assert payload["issue_type"] == "Bug"
+    assert "SQL-style" not in payload["summary"]  # stays concise
+
+```
+
+### 3. End-to-End Tests (Critical User Flows & Golden Evals)
+
+Runs the full pipeline on a small, high-value golden set in CI (or nightly) to catch regressions across prompts, models, and downstream artifacts.
+
+```python
+import pytest
+from app.pipeline import run_migration_workflow
+
+@pytest.mark.e2e
+def test_end_to_end_snowflake_migration_flow(golden_migrations, snowflake_sandbox):
+    case = golden_migrations["add_column_v2"]
+    result = run_migration_workflow(
+        migration_sql=case["sql"],
+        sandbox=snowflake_sandbox,
+    )
+
+    assert result.functional_test_path.name.startswith("A__TF_")
+    assert result.sandbox_check_passed is True
+    assert result.jira_draft.contains_all(case["required_sections"])
+
+```
+
+### How CI Runs Them
+
+* **On every commit / PR:** Unit tests (required gate, seconds) + targeted integration tests (fixtures or mocked/cached responses).
+* **On release candidates / nightly:** Full live integration tests + golden-set E2E evaluation (tracking schema validity, regression rate, and latency/cost).
+
 ## multi-section system prompt
 
 Here is a complete **multi-section system prompt** tailored to your Snowflake migration and testing workflow, using clear XML delimiters so Claude can separate identity, rules, boundaries, and output format without cross-talk.
