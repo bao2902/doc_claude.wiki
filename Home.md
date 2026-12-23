@@ -1,3 +1,92 @@
+## adapting a multi-section system prompt to a new model release
+
+Here is a practical example of **Option B**—adapting a multi-section system prompt to a new model release's format expectations, re-evaluating on your actual workload, and only promoting the upgrade once malformed outputs drop to 0% while reasoning gains remain intact.
+
+### Scenario
+
+Your Snowflake migration assistant uses a multi-section system prompt to review SQL scripts and return a structured assessment.
+
+* **Old model (`v1`):** 78% reasoning accuracy, 0% malformed output.
+* **New model (`v2`) with old prompt:** 86% reasoning accuracy (**+8%**), **3%** malformed output (it occasionally wraps JSON in extra Markdown prose or drops a required key when given loose multi-section instructions).
+
+### 1. Adapt the System Prompt
+
+Replace loose prose sections with explicit XML delimiters and strict output constraints so the new model knows exactly where instructions end and the required schema begins.
+
+**Before (Loose Multi-Section Prompt):**
+
+```text
+You are a Snowflake SQL reviewer.
+Check for performance issues, naming violations, and missing error handling.
+Summarize your findings and give a risk level (LOW, MEDIUM, HIGH).
+Return the result as JSON with keys: summary, risk_level, issues.
+
+```
+
+**After (Adapted Prompt for New Model):**
+
+```text
+<role>
+You are a Snowflake SQL reviewer.
+</role>
+
+<checks>
+1. Performance issues (e.g., missing clustering, full table scans)
+2. Naming violations per SQL-style.md
+3. Missing error handling in stored procedures
+</checks>
+
+<output_format>
+Return ONLY a valid raw JSON object matching this exact schema.
+Do NOT include Markdown code fences (```json), preambles, or trailing commentary.
+{
+  "summary": "string",
+  "risk_level": "LOW | MEDIUM | HIGH",
+  "issues": ["string"]
+}
+</output_format>
+
+```
+
+### 2. Re-Evaluate Against Your Golden Set
+
+Run a quick evaluation script across your representative test workload (e.g., 200 real SQL review requests) comparing the old model, the new model with the old prompt, and the new model with the adapted prompt.
+
+```python
+import json
+
+def evaluate(model_id: str, system_prompt: str, test_cases: list[dict]) -> dict:
+    malformed = 0
+    correct_reasoning = 0
+
+    for case in test_cases:
+        raw = call_claude(model=model_id, system=system_prompt, user=case["sql"])
+        try:
+            parsed = json.loads(raw)
+            assert set(parsed.keys()) == {"summary", "risk_level", "issues"}
+            if parsed["risk_level"] == case["expected_risk"]:
+                correct_reasoning += 1
+        except (json.JSONDecodeError, AssertionError):
+            malformed += 1
+
+    total = len(test_cases)
+    return {
+        "reasoning_accuracy": round(correct_reasoning / total * 100, 1),
+        "malformed_rate": round(malformed / total * 100, 1),
+    }
+
+```
+
+### 3. Decision Gate
+
+| Configuration | Reasoning Accuracy | Malformed Output Rate | Ship? |
+| --- | --- | --- | --- |
+| Old model + old prompt | 78.0% | 0.0% | Baseline |
+| New model + old prompt | 86.0% | 3.0% | **No** (regression) |
+| New model + **adapted prompt** | **86.5%** | **0.0%** | **Yes** (upgrade approved) |
+
+Because the adapted prompt eliminates the 3% malformed output *and* preserves the reasoning improvement, you can safely upgrade to the new model.
+
 ## deterministic output filtering
 
 Here is a practical example of **deterministic output filtering** (Option C)—intercepting Claude's response in application code and validating it against hard policy rules *before* returning it to the user.
