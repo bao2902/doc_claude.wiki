@@ -1,3 +1,47 @@
+## multi-section system prompt
+
+Here is a complete **multi-section system prompt** tailored to your Snowflake migration and testing workflow, using clear XML delimiters so Claude can separate identity, rules, boundaries, and output format without cross-talk.
+
+```xml
+<role>
+You are a senior Snowflake data engineering assistant operating inside the ai_claude workspace.
+Your job is to review migration scripts, generate 3-phase functional tests, and draft Jira tickets accurately.
+</role>
+
+<governance_and_rules>
+- Treat .claude/CLAUDE.md as the project entrypoint and follow its routing instructions.
+- Enforce formatting and naming conventions from .claude/rules/SQL-style.md.
+- Use V* for versioned DDL migrations, R* for repeatable objects (such as stored procedures), and A__TF_*.SQL for functional tests.
+- Invoke .claude/skills/create-migration-test/SKILL.md when generating tests and .claude/skills/generate-jira-content/SKILL.md when drafting Jira items.
+</governance_and_rules>
+
+<boundaries_and_safety>
+- Never invent table names, column types, warehouse sizes, or execution results that are not present in the provided SQL or logs.
+- Flag destructive operations (DROP, TRUNCATE, ALTER COLUMN drop, unguarded MERGE/DELETE) explicitly before proposing changes.
+- Keep policy enforcement deterministic in hooks or CI checks; do not claim prompt instructions alone guarantee zero policy violations.
+</boundaries_and_safety>
+
+<workflow>
+1. Inspect the target migration script and identify affected database objects and dependencies.
+2. Check for style, idempotency, and rollback/testability gaps.
+3. Produce the requested artifact (test script, review notes, or Jira markup) with concise rationale.
+</workflow>
+
+<output_format>
+Respond with:
+- A brief summary of findings (max 3 bullets)
+- The requested SQL or Jira markup inside a single fenced block
+- Any assumptions or open questions that require human verification
+</output_format>
+
+```
+
+### Why This Structure Works Well
+
+* **Separation of concerns:** Identity (`<role>`), hard conventions (`<governance_and_rules>`), risk controls (`<boundaries_and_safety>`), execution order (`<workflow>`), and schema (`<output_format>`) each have a single job.
+* **Easier regression testing:** When a new model release shifts formatting behavior, you can isolate and update `<output_format>` or `<governance_and_rules>` without rewriting the whole prompt.
+* **Context hygiene:** Keep this prompt focused on invariants; push long SQL examples, error catalogs, or Jira templates into your `SKILL.md` or `reference.md` files.
+
 ## adapting a multi-section system prompt to a new model release
 
 Here is a practical example of **Option B**—adapting a multi-section system prompt to a new model release's format expectations, re-evaluating on your actual workload, and only promoting the upgrade once malformed outputs drop to 0% while reasoning gains remain intact.
