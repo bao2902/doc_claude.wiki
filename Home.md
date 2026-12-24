@@ -1,3 +1,62 @@
+## Schema + Prompt + Boundary Validation
+
+Here is a practical example of **Option D**—defining a strict JSON schema, prompting Claude for that exact shape, and validating the output programmatically before passing it downstream.
+
+### Scenario
+
+Your Jira ticket generator (aligned with `generate-jira-content`) must produce a JSON payload that a downstream Jira REST importer strictly rejects if any required field, enum value, or data type is off.
+
+### Python Example (Schema + Prompt + Boundary Validation)
+
+```python
+import json
+from typing import Literal
+from anthropic import Anthropic
+from pydantic import BaseModel, ValidationError
+
+client = Anthropic()
+
+# 1. Define a clear schema (contract)
+class JiraTicketPayload(BaseModel):
+    issue_type: Literal["Bug", "Task", "Story"]
+    summary: str
+    component: str
+    priority: Literal["Low", "Medium", "High"]
+    acceptance_criteria: list[str]
+
+JSON_SCHEMA_TEXT = json.dumps(JiraTicketPayload.model_json_schema(), indent=2)
+
+def generate_validated_jira_ticket(diff_summary: str) -> JiraTicketPayload:
+    # 2. Request output in that exact schema
+    response = client.messages.create(
+        model="claude-sonnet-4-20250514",
+        max_tokens=1024,
+        system=(
+            "You convert migration diffs into Jira ticket payloads. "
+            "Respond with ONLY raw JSON conforming to this JSON Schema—no Markdown fences:\n"
+            f"{JSON_SCHEMA_TEXT}"
+        ),
+        messages=[{"role": "user", "content": diff_summary}],
+    )
+
+    raw_text = response.content[0].text.strip()
+
+    # 3. Validate before passing downstream
+    try:
+        data = json.loads(raw_text)
+        return JiraTicketPayload.model_validate(data)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        # Quarantine / retry / alert instead of letting downstream reject it
+        raise ValueError(f"Invalid Jira payload from Claude: {exc}") from exc
+
+```
+
+### How to Harden the Boundary
+
+* **Defensive parsing & retries:** On a `ValidationError`, either trigger one targeted repair retry (feeding the schema error back) or route the payload to a dead-letter/review queue so CI pipelines don't fail silently.
+* **Schema-first discipline:** Keep field names, enums, and array constraints in one source of truth (like Pydantic or JSON Schema) so your prompt instructions and runtime validator never drift.
+* **API-level constraints where supported:** Pair prompt instructions and runtime validation with structured-output / tool-schema mechanisms in your Claude integration for defense in depth.
+
 ## Pacing + Exponential Backoff with Jitter
 
 Here is a practical example of **Option D**—configuring a client around your tier's rate limits, pacing peak-hour traffic, and handling `429` responses with exponential backoff and jitter.
