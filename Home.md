@@ -1,3 +1,118 @@
+## running Claude Code in headless mode
+
+Here is a practical example of **Option B**—running Claude Code in headless mode for CI with least-privilege permissions in `settings.json`, then capturing its output for downstream steps.
+
+### Scenario
+
+On pull requests touching `migrations/`, CI asks Claude Code to verify naming/style conventions (`SQL-style.md`), check `A__TF_*.SQL` test coverage, and emit a structured JSON report for downstream PR gating and Jira drafting—with zero interactive prompts.
+
+### 1. Scoped CI Permissions (`.claude/settings.json`)
+
+Keep permissions explicit and deny high-risk mutations so headless execution cannot accidentally alter production state or exfiltrate secrets.
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Bash(git diff:*)",
+      "Bash(python scripts/validate_sql_naming.py:*)"
+    ],
+    "deny": [
+      "Bash(rm -rf:*)",
+      "Bash(snowsql:*)",
+      "Write(migrations/prod/**)",
+      "Edit(migrations/prod/**)"
+    ]
+  }
+}
+
+```
+
+### 2. Headless CI Step & Output Capture (GitHub Actions)
+
+Use non-interactive prompt mode (`-p`), request structured/JSON output, and redirect stdout to an artifact file for downstream consumers.
+
+```yaml
+name: snowflake-migration-ci
+
+on:
+  pull_request:
+    paths:
+      - "migrations/**"
+      - ".claude/**"
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Claude Code in headless mode
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          claude -p \
+            --output-format json \
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(python scripts/validate_sql_naming.py:*)" \
+            "Review git diff for migrations/ against .claude/rules/SQL-style.md and V/R/A__TF_*.SQL rules. Return JSON with keys: status (PASS|FAIL), blockers (string[]), jira_summary (string)." \
+            > claude-review.json
+
+      - name: Validate & consume output downstream
+        run: python scripts/consume_claude_report.py claude-review.json
+
+      - name: Upload review artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-migration-review
+          path: claude-review.json
+
+```
+
+### 3. Downstream Consumer (`scripts/consume_claude_report.py`)
+
+Parse the captured output defensively before failing the build or handing `jira_summary` to a ticket importer.
+
+```python
+import json
+import sys
+from pathlib import Path
+
+def main() -> int:
+    report_path = Path(sys.argv[1])
+    raw = json.loads(report_path.read_text(encoding="utf-8"))
+
+    # Extract the model's result payload depending on CLI envelope shape
+    payload = raw.get("result", raw)
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+
+    status = payload["status"]
+    blockers = payload.get("blockers", [])
+
+    print(f"Status: {status} | Jira summary: {payload.get('jira_summary', '')}")
+    if status != "PASS" or blockers:
+        for item in blockers:
+            print(f"::error::{item}")
+        return 1
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+```
+
+### Key Operational Notes
+
+* **Separate auth from repo config:** Keep `ANTHROPIC_API_KEY` (and any Snowflake credentials) in CI secrets/OIDC—never in `settings.json`.
+* **Pin the tool surface:** Mirroring `--allowedTools` with `settings.json` ensures a prompt injection inside a SQL diff or PR description cannot expand the agent's blast radius.
+* **Keep `A__TF_*.SQL` execution deterministic:** Let CI's native test runner execute live database checks when possible, and use headless Claude Code for structured review, triage, and artifact generation.
+
 ## Hook Configuration
 
 Here is a practical example of **Option B**—scoping hooks to high-risk actions (like destructive SQL mutations or production deployments) while skipping hook overhead on low-risk actions (like reading files or drafting non-destructive tests).
