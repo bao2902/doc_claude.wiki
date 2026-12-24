@@ -1,3 +1,68 @@
+## Pacing + Exponential Backoff with Jitter
+
+Here is a practical example of **Option D**—configuring a client around your tier's rate limits, pacing peak-hour traffic, and handling `429` responses with exponential backoff and jitter.
+
+### Scenario
+
+Your Snowflake migration/review service spikes during business hours and needs to stay within RPM (requests/minute) and TPM (tokens/minute) budgets while recovering cleanly from transient `429` rate-limit errors.
+
+### Python Example (Pacing + Exponential Backoff with Jitter)
+
+```python
+import random
+import time
+from anthropic import Anthropic, RateLimitError
+
+client = Anthropic()
+
+# Configured from your account tier / observed response headers
+MAX_RETRIES = 5
+BASE_DELAY_SECONDS = 1.0
+MAX_DELAY_SECONDS = 32.0
+MIN_REQUEST_INTERVAL_SECONDS = 0.25  # Simple peak-hour pacing guard
+
+_last_call_ts = 0.0
+
+def _pace_request() -> None:
+    global _last_call_ts
+    now = time.monotonic()
+    elapsed = now - _last_call_ts
+    if elapsed < MIN_REQUEST_INTERVAL_SECONDS:
+        time.sleep(MIN_REQUEST_INTERVAL_SECONDS - elapsed)
+    _last_call_ts = time.monotonic()
+
+def call_claude_with_rate_limit_handling(
+    model: str,
+    system: str,
+    user_prompt: str,
+    max_tokens: int = 1024,
+):
+    for attempt in range(MAX_RETRIES + 1):
+        _pace_request()
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": user_prompt}],
+            )
+            return response
+        except RateLimitError:
+            if attempt == MAX_RETRIES:
+                raise
+            # Exponential backoff + jitter to avoid thundering-herd retries
+            delay = min(MAX_DELAY_SECONDS, BASE_DELAY_SECONDS * (2 ** attempt))
+            jitter = random.uniform(0, delay * 0.25)
+            time.sleep(delay + jitter)
+
+```
+
+### How to Pair This with Your Snowflake Workflow
+
+* **Know & budget the ceiling:** Track both request counts and estimated input/output token budgets (especially when large SQL diffs or `SKILL.md` contexts are attached).
+* **Defer non-urgent work:** Route overnight or bulk jobs (like full-repo regression sweeps or historical `A__TF_*.SQL` audits) to async/batched queues so interactive PR checks keep peak-hour headroom.
+* **Observe headers & failures:** Log `429` counts, retry delays, and queue wait times separately from `5xx` errors so you can tell whether you need better pacing or a tier increase.
+
 ## a layered testing strategy for a Claude-powered Snowflake migration and Jira-drafting application
 
 Here is a practical example of **Option B**—a layered testing strategy for a Claude-powered Snowflake migration and Jira-drafting application, separating fast deterministic checks from API/integration tests and end-to-end flows.
