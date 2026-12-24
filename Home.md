@@ -1,3 +1,74 @@
+## Extend / Wrap the Built-In Tool
+
+Here is a practical example of **Option D**—evaluating whether a missing capability should be handled by extending/wrapping a built-in tool or by building a custom tool, mapped to your Snowflake migration workflow.
+
+### Scenario
+
+Your team needs to run `A__TF_*.SQL` functional tests and verify that **every test enforces a 3-phase structure** (`SETUP`, `ASSERT`, `TEARDOWN`) and **blocks `DROP DATABASE` / `TRUNCATE` statements** before returning results. A built-in SQL/bash execution tool already runs queries and captures stdout, so the gap is policy validation and structured reporting.
+
+### 1. Decision Matrix (Extend vs. Custom)
+
+| Criterion | Extend / Wrap Built-In Tool | Build a Custom Tool |
+| --- | --- | --- |
+| **Missing feature** | Post-check 3-phase markers & parse pass/fail summary | Transactional sandbox provisioning, RBAC scoping, or custom Snowflake connection pooling |
+| **Auth & governance** | Inherits built-in execution/credentials | Explicit least-privilege service account + audit hooks |
+| **Maintenance burden** | Low (thin wrapper around existing runner) | Higher (versioning, error mapping, schema drift) |
+| **Verdict for this gap** | **Choose first** if a wrapper suffices | **Choose** if isolation or protocol control is mandatory |
+
+### 2. Option 1: Extend / Wrap the Built-In Tool (Best Fit Here)
+
+Keep using the built-in SQL execution tool for running queries, and wrap it with a deterministic pre/post-check so the missing feature is enforced without rewriting execution plumbing.
+
+```python
+from dataclasses import dataclass
+from typing import Callable
+
+FORBIDDEN_SQL = ("DROP DATABASE", "TRUNCATE ")
+REQUIRED_PHASES = ("-- PHASE 1: SETUP", "-- PHASE 2: ASSERT", "-- PHASE 3: TEARDOWN")
+
+@dataclass
+class TestRunResult:
+    passed: bool
+    output: str
+    violations: list[str]
+
+def run_functional_test_via_builtin(
+    sql_path: str,
+    sql_text: str,
+    builtin_sql_runner: Callable[[str], str],
+) -> TestRunResult:
+    violations: list[str] = []
+
+    upper_sql = sql_text.upper()
+    for token in FORBIDDEN_SQL:
+        if token in upper_sql:
+            violations.append(f"Forbidden statement detected: {token.strip()}")
+
+    for phase in REQUIRED_PHASES:
+        if phase not in upper_sql:
+            violations.append(f"Missing required test section: {phase}")
+
+    if violations:
+        return TestRunResult(passed=False, output="", violations=violations)
+
+    # Delegate actual execution to the built-in tool
+    output = builtin_sql_runner(sql_path)
+    return TestRunResult(passed=True, output=output, violations=[])
+
+```
+
+### 3. Option 2: When to Build a Custom Tool Instead
+
+Promote to a dedicated custom tool (for example, `snowflake_test_harness`) only when the gap crosses a boundary a wrapper cannot safely solve:
+
+* You need **ephemeral clone/schema isolation** and automatic rollback per `A__TF_*.SQL` file.
+* You must enforce **read-only vs. migration role switching** or structured `rows_affected` / `query_id` telemetry that the built-in tool does not expose.
+* Multiple agents or CI jobs require **idempotent locking** and typed error codes rather than raw text output.
+
+### How to Apply This in Practice
+
+Start with the **wrapper/extension** to close the feature gap fast, measure failures and edge cases in your layered tests, and only extract a **custom tool** once governance, isolation, or contract requirements outgrow the wrapper.
+
 ## Schema + Prompt + Boundary Validation
 
 Here is a practical example of **Option D**—defining a strict JSON schema, prompting Claude for that exact shape, and validating the output programmatically before passing it downstream.
