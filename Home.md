@@ -1,3 +1,84 @@
+## Hook Configuration
+
+Here is a practical example of **Option B**—scoping hooks to high-risk actions (like destructive SQL mutations or production deployments) while skipping hook overhead on low-risk actions (like reading files or drafting non-destructive tests).
+
+### Scenario
+
+Your Claude Code / Snowflake migration agent runs thousands of read-only inspections and draft edits. Running heavy SQL/security hooks on every single action slows down interactive loops, so you restrict hooks to targeted high-risk matchers.
+
+### 1. Hook Configuration (Scoped by Risk)
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|snowflake_execute",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .claude/hooks/guard_destructive_sql.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .claude/hooks/guard_sensitive_paths.py --paths migrations/prod/ secrets/"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+```
+
+* **Skipped (low risk):** `Read`, `Glob`, `Grep`, and edits to scratch/test drafts stay unhooked for fast iteration.
+* **Guarded (high risk):** Any command execution (`Bash` / `snowflake_execute`) and writes to protected/production paths trigger deterministic checks.
+
+### 2. Targeted High-Risk Hook (`guard_destructive_sql.py`)
+
+```python
+import json
+import re
+import sys
+
+DANGEROUS_PATTERNS = [
+    r"\bDROP\s+(DATABASE|SCHEMA|TABLE)\b",
+    r"\bTRUNCATE\b",
+    r"\bDELETE\s+FROM\b(?![^;]*\bWHERE\b)",
+    r"\bALTER\s+USER\b|\bGRANT\s+OWNERSHIP\b",
+]
+
+def main() -> int:
+    event = json.load(sys.stdin)
+    tool_input = event.get("tool_input", {})
+    command = (tool_input.get("command") or tool_input.get("sql") or "").upper()
+
+    # Fast-path: ignore obvious read-only checks
+    if command.strip().startswith(("SELECT ", "SHOW ", "DESCRIBE ", "EXPLAIN ")):
+        return 0
+
+    for pattern in DANGEROUS_PATTERNS:
+        if re.search(pattern, command):
+            sys.stderr.write(f"Blocked by hook: matched high-risk SQL pattern ({pattern}).\n")
+            return 2  # Non-zero blocks execution in hook pipelines
+
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+```
+
+### 3. How to Validate the Trade-Off
+
+* **Latency budget:** Track p50/p95 hook execution time separately from model latency; keep hook scripts local and fast (no network calls unless required for auth/policy).
+* **Coverage check:** Pair scoped pre-execution hooks with CI/CD gates (such as full `A__TF_*.SQL` runs and `SQL-style.md` lints) so PR merges still get complete verification without slowing every keystroke.
+
 ## Extend / Wrap the Built-In Tool
 
 Here is a practical example of **Option D**—evaluating whether a missing capability should be handled by extending/wrapping a built-in tool or by building a custom tool, mapped to your Snowflake migration workflow.
